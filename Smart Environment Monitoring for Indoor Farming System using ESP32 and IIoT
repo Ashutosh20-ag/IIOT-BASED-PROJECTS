@@ -1,0 +1,191 @@
+// ===============================
+// SMART ENVIRONMENT MONITORING
+// FOR INDOOR FARMING SYSTEM
+// ESP32 + THINGSBOARD (IIOT)
+// ===============================
+
+// Required Libraries
+#include <WiFi.h>
+#include <ThingsBoard.h>
+#include <DHT.h>
+
+// ===============================
+// WIFI CREDENTIALS
+// ===============================
+
+#define WIFI_SSID "YOUR_WIFI_NAME"        // Your WiFi Name
+#define WIFI_PASSWORD "YOUR_WIFI_PASS"    // Your WiFi Password
+
+// ===============================
+// THINGSBOARD SERVER DETAILS
+// ===============================
+
+#define TOKEN "YOUR_DEVICE_TOKEN"         // Device Access Token from ThingsBoard
+#define THINGSBOARD_SERVER "demo.thingsboard.io"
+
+// ===============================
+// SENSOR PINS
+// ===============================
+
+#define DHTPIN 4            // DHT11 Data Pin connected to GPIO4
+#define DHTTYPE DHT11       // Sensor type
+
+#define SOIL_PIN 34         // Soil Moisture Sensor Analog Pin
+#define LDR_PIN 35          // LDR Analog Pin
+
+// ===============================
+// RELAY PINS
+// ===============================
+
+#define RELAY_PUMP 26       // Relay for Water Pump
+#define RELAY_FAN 27        // Relay for Cooling Fan
+
+// ===============================
+// OBJECT CREATION
+// ===============================
+
+WiFiClient espClient;       // WiFi client
+ThingsBoard tb(espClient);  // ThingsBoard object
+
+DHT dht(DHTPIN, DHTTYPE);   // DHT object
+
+// ===============================
+// VARIABLES
+// ===============================
+
+float temperature;
+float humidity;
+
+int soilValue;
+int lightValue;
+
+// ===============================
+// WIFI CONNECTION FUNCTION
+// ===============================
+
+void connectWiFi()
+{
+  Serial.print("Connecting to WiFi");
+
+  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+
+  while (WiFi.status() != WL_CONNECTED)
+  {
+    delay(500);
+    Serial.print(".");
+  }
+
+  Serial.println("Connected!");
+}
+
+// ===============================
+// SETUP FUNCTION
+// ===============================
+
+void setup()
+{
+
+  Serial.begin(115200);     // Start Serial Monitor
+
+  // Relay Pins
+  pinMode(RELAY_PUMP, OUTPUT);
+  pinMode(RELAY_FAN, OUTPUT);
+
+  // Initially OFF
+  digitalWrite(RELAY_PUMP, HIGH);
+  digitalWrite(RELAY_FAN, HIGH);
+
+  // Start DHT Sensor
+  dht.begin();
+
+  // Connect WiFi
+  connectWiFi();
+}
+
+// ===============================
+// MAIN LOOP
+// ===============================
+
+void loop()
+{
+
+  // Reconnect ThingsBoard if disconnected
+  if (!tb.connected())
+  {
+    Serial.println("Connecting to ThingsBoard...");
+    tb.connect(THINGSBOARD_SERVER, TOKEN);
+  }
+
+  // ===============================
+  // READ SENSOR DATA
+  // ===============================
+
+  temperature = dht.readTemperature();   // Read temperature
+  humidity = dht.readHumidity();         // Read humidity
+
+  soilValue = analogRead(SOIL_PIN);      // Soil moisture value
+  lightValue = analogRead(LDR_PIN);      // Light level value
+
+  // ===============================
+  // PRINT DATA TO SERIAL MONITOR
+  // ===============================
+
+  Serial.println("------ SENSOR DATA ------");
+
+  Serial.print("Temperature: ");
+  Serial.println(temperature);
+
+  Serial.print("Humidity: ");
+  Serial.println(humidity);
+
+  Serial.print("Soil Moisture: ");
+  Serial.println(soilValue);
+
+  Serial.print("Light Level: ");
+  Serial.println(lightValue);
+
+  // ===============================
+  // SEND DATA TO THINGSBOARD CLOUD
+  // ===============================
+
+  tb.sendTelemetryFloat("temperature", temperature);
+  tb.sendTelemetryFloat("humidity", humidity);
+  tb.sendTelemetryInt("soil_moisture", soilValue);
+  tb.sendTelemetryInt("light", lightValue);
+
+  // ===============================
+  // AUTOMATIC WATER PUMP CONTROL
+  // ===============================
+
+  if (soilValue < 2000)     // Soil Dry
+  {
+    Serial.println("Soil Dry -> Pump ON");
+    digitalWrite(RELAY_PUMP, LOW);
+  }
+  else
+  {
+    Serial.println("Soil Wet -> Pump OFF");
+    digitalWrite(RELAY_PUMP, HIGH);
+  }
+
+  // ===============================
+  // AUTOMATIC FAN CONTROL
+  // ===============================
+
+  if (temperature > 30)     // High temperature
+  {
+    Serial.println("High Temp -> Fan ON");
+    digitalWrite(RELAY_FAN, LOW);
+  }
+  else
+  {
+    Serial.println("Normal Temp -> Fan OFF");
+    digitalWrite(RELAY_FAN, HIGH);
+  }
+
+  // ===============================
+  // WAIT BEFORE NEXT UPDATE
+  // ===============================
+
+  delay(2000);   // Send data every 2 seconds
+}
